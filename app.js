@@ -98,11 +98,11 @@
       if (!document.hidden && hashRoute() === "/track") loadPublicTracking().then(render);
     });
     setInterval(() => {
-      if (hashRoute() === "/track") loadPublicTracking().then(render);
-      else if(session){ updateTimeoutAlerts(); renderPreservingFocus(); }
+      if (hashRoute() === "/track") loadPublicTracking().then(renderPreservingFocus);
+      else if(session&&state.staffAccess.length){ updateTimeoutAlerts(); renderPreservingFocus(); }
     }, 12000);
     setInterval(() => {
-      if(session&&hashRoute()!=="/track"){updateTimeoutAlerts();renderPreservingFocus();}
+      if(session&&state.staffAccess.length&&hashRoute()!=="/track"){updateTimeoutAlerts();renderPreservingFocus();}
     },1000);
     window.addEventListener("offline", () => { state.connection="offline"; toast("連線中斷：資料尚未送出，請確認網路後再操作。"); render(); });
     window.addEventListener("online", () => { state.connection="online"; toast("連線已恢復，正在重新取得最新資料。"); loadAll().then(render); });
@@ -218,7 +218,7 @@
     internalTables.forEach(table => {
       channel.on("postgres_changes",{event:"*",schema:"public",table},async () => {
         await loadAll();
-        render();
+        renderPreservingFocus();
       });
     });
     channel.subscribe(status => {
@@ -257,12 +257,12 @@
   function render() {
     if (!supabase) return;
     const route = hashRoute();
-    if (route !== "/track" && !session) {
+    if (route !== "/track" && (!session || !state.staffAccess.length)) {
       renderLogin();
       return;
     }
     if (route === "/track") {
-      renderTrack();
+      app.innerHTML = renderTrack();
       return;
     }
     let body = "";
@@ -277,6 +277,9 @@
     app.innerHTML = `<div class="app-shell">${state.connection==="offline" ? '<div class="offline-banner">連線中斷：資料尚未送出，請勿在無網路時確認付款或領取。</div>' : ""}${topbar(route)}${renderTimeoutStrip()}${body}</div>`;
   }
   function renderPreservingFocus(){
+    if(app.querySelector(".modal-backdrop") || app.querySelector("details[open]"))return;
+    const note=document.getElementById("pos-note");
+    if(note)state.note=note.value;
     const active=document.activeElement;
     const id=active?.id;
     const start=typeof active?.selectionStart==="number"?active.selectionStart:null;
@@ -288,12 +291,12 @@
   }
 
   function renderLogin() {
-    app.innerHTML = `<div class="login-wrap"><div class="login-card">${logoHtml()}<h1>${esc(brandName())}</h1><p>工作人員登入</p>${state.authError?`<p class="notice">${esc(state.authError)}</p>`:""}<div class="form-grid">
+    app.innerHTML = `<div class="login-wrap"><div class="login-card">${logoHtml()}<h1>${esc(brandName())}</h1><p>${hashRoute()==="/pos"?"前台 POS":hashRoute()==="/kitchen"?"後台製作":"工作人員"}登入</p>${state.authError?`<p class="notice">${esc(state.authError)}</p>`:""}<div class="form-grid">
       <input id="login-email" type="email" autocomplete="username" placeholder="Email">
       <input id="login-password" type="password" autocomplete="current-password" placeholder="密碼">
       <button class="btn" id="login-button">登入</button>
       ${session?'<button class="btn ghost" id="logout-button">登出目前帳號</button>':""}
-      <small>前台與後台共用帳號，所有裝置可同時登入。</small>
+      <small>請使用個別工作人員帳號登入，各裝置可同時登入。</small>
     </div></div></div>`;
     document.getElementById("login-button").onclick = async () => {
       const email = document.getElementById("login-email").value.trim();
@@ -302,7 +305,7 @@
       if (error) toast(`登入失敗：${error.message}`);
       else {
         await loadAll();
-        if(state.staffAccess.length)location.hash="/dashboard";
+        if(state.staffAccess.length){if(hashRoute()==="/dashboard")render();else if(!["/pos","/kitchen"].includes(hashRoute()))location.hash="/dashboard";else render();}
         else render();
       }
     };
@@ -490,7 +493,7 @@
       <div class="cart-checkout"><div class="order-summary"><span>商品小計</span><strong>${money(subtotal)}</strong></div><div class="order-summary discount"><span>優惠折扣</span><strong>−${money(discount)}</strong></div><div class="order-summary total"><span>應收金額</span><strong>${money(total)}</strong></div>
       <textarea id="pos-note" class="field" placeholder="訂單備註" ${!acceptingOrders?"disabled":""}>${esc(state.note)}</textarea>
       <div class="top-actions" style="margin-top:8px"><button class="btn submit-order" onclick="Sabai.createOrder(true)" ${!acceptingOrders||state.submittingOrder?"disabled":""}>確認送出訂單</button><button class="btn secondary" onclick="Sabai.createOrder(false)" ${!acceptingOrders||state.submittingOrder?"disabled":""}>成立未付款訂單</button><button class="btn ghost" onclick="Sabai.clearCart()">清空</button></div>${!acceptingOrders?'<p class="notice">營業已關閉，目前停止建立新訂單。</p>':""}</div></aside></section>
-      <section><div class="order-card-header"><h2>目前場次訂單</h2><button class="btn ghost" onclick="state.showDelivered=!state.showDelivered;render()">${state.showDelivered?"隱藏":"查看"}已交付訂單 ${deliveredCount}</button></div><div class="toolbar"><select onchange="state.filter=this.value;render()" class="field" style="width:auto">${["全部","未付款","待製作","製作完成","部分領取","完全送出","已取消","已作廢"].map(v=>`<option ${state.filter===v?"selected":""}>${v}</option>`).join("")}</select><input id="pos-order-search" class="field" style="width:min(240px,100%)" placeholder="搜尋訂單編號" value="${esc(state.search)}" oninput="state.search=this.value;renderPreservingFocus()"></div><div class="order-list">${orders||'<div class="card">沒有符合的訂單</div>'}</div></section><div class="mobile-cart-summary"><span>${qty} 串</span><strong>應收 ${money(total)}</strong><button class="btn" onclick="document.querySelector('.cart')?.scrollIntoView({behavior:'smooth',block:'center'})">查看購物車</button></div></main>`;
+      <section><div class="order-card-header"><h2>目前場次訂單</h2><button class="btn ghost" onclick="Sabai.toggleDelivered()">${state.showDelivered?"隱藏":"查看"}已交付訂單 ${deliveredCount}</button></div><div class="toolbar"><select onchange="Sabai.setOrderFilter(this.value)" class="field" style="width:auto">${["全部","未付款","待製作","製作完成","部分領取","完全送出","已取消","已作廢"].map(v=>`<option ${state.filter===v?"selected":""}>${v}</option>`).join("")}</select><input id="pos-order-search" class="field" style="width:min(240px,100%)" placeholder="搜尋訂單編號" value="${esc(state.search)}" oninput="Sabai.setOrderSearch(this.value)"></div><div class="order-list">${orders||'<div class="card">沒有符合的訂單</div>'}</div></section><div class="mobile-cart-summary"><span>${qty} 串</span><strong>應收 ${money(total)}</strong><button class="btn" onclick="document.querySelector('.cart')?.scrollIntoView({behavior:'smooth',block:'center'})">查看購物車</button></div></main>`;
   }
 
   function calculateClientDiscount(quantity) {
@@ -609,7 +612,7 @@
       ${metric("糖鍋剩餘",state.batch?.remaining_capacity ?? "-")}
       ${metric("煮糖計時",state.batch?.status==="cooking"?"進行中":state.batch?.status||"尚未開始")}
     </section><section class="card" style="margin:14px 0"><h2>商品數量總表</h2><div class="table-wrap"><table><thead><tr><th>商品</th><th>待備料</th><th>待製作</th><th>已完成</th></tr></thead><tbody>${tableRows}</tbody></table></div></section>
-      <div class="order-card-header"><h2>製作訂單</h2><button class="btn ghost" onclick="state.showKitchenCompleted=!state.showKitchenCompleted;render()">${state.showKitchenCompleted?"隱藏":"查看"}已完成訂單 ${hiddenKitchenCount}</button></div><div class="toolbar"><button class="btn" onclick="Sabai.batchPrepared()">批次備料完成</button><button class="btn" onclick="Sabai.batchProduced()">批次製作完成</button><button class="btn ghost" onclick="Sabai.clearKitchenSelection()">取消選取</button></div><section class="kitchen-layout" style="margin-top:12px">${cards||'<div class="card">目前沒有待製作訂單</div>'}</section></main>`;
+      <div class="order-card-header"><h2>製作訂單</h2><button class="btn ghost" onclick="Sabai.toggleKitchenCompleted()">${state.showKitchenCompleted?"隱藏":"查看"}已完成訂單 ${hiddenKitchenCount}</button></div><div class="toolbar"><button class="btn" onclick="Sabai.batchPrepared()">批次備料完成</button><button class="btn" onclick="Sabai.batchProduced()">批次製作完成</button><button class="btn ghost" onclick="Sabai.clearKitchenSelection()">取消選取</button></div><section class="kitchen-layout" style="margin-top:12px">${cards||'<div class="card">目前沒有待製作訂單</div>'}</section></main>`;
   }
 
   function renderTrack() {
@@ -1556,8 +1559,8 @@
     function searchTrack(){
       const input=document.getElementById("track-search");
       let value=(input?.value||"").trim().toUpperCase();
-      if(/^\\d+$/.test(value))value=`A${value.padStart(3,"0")}`;
-      if(!/^A\\d{3,}$/.test(value)){toast("請輸入 A001 或 1");return;}
+      if(/^\d+$/.test(value))value=`A${value.padStart(3,"0")}`;
+      if(!/^A\d{3,}$/.test(value)){toast("請輸入 A001 或 1");return;}
       const order=(state.publicTracking?.orders||[]).find(o=>o.order_number===value);
       if(!order)return toast("找不到此訂單或尚未付款");
       showPublicOrder(value);
@@ -1636,6 +1639,10 @@
     }
 
     window.Sabai = {
+      toggleDelivered:()=>{state.showDelivered=!state.showDelivered;render();},
+      toggleKitchenCompleted:()=>{state.showKitchenCompleted=!state.showKitchenCompleted;render();},
+      setOrderFilter:value=>{state.filter=value;render();},
+      setOrderSearch:value=>{state.search=value;renderPreservingFocus();},
       changeCart,clearCart,createOrder,pay,adjustPayment,cancelOrder,voidOrder,editOrder,fulfillmentModal,useReadyStock,collectItem,fulfillAll,
       toggleKitchen,clearKitchenSelection,markPrepared,markProduced,batchPrepared,batchProduced,
       openBusiness,closeBusiness,reopenBusiness,businessModal,toggleWakeLock,toggleFullscreen,soundModal,sugarModal,logout,recalculate,

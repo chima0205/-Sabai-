@@ -3,5 +3,5 @@
 window.SABAI_CONFIG = Object.freeze({
 supabaseUrl: "https://ffyddzqegbxxrcuwbkjp.supabase.co",
 supabaseAnonKey: "sb_publishable_iP0TEyHtqMSQ1XQnPYaQyg_8D6U27tQ",
-  publicSiteUrl: "https://YOUR_DEPLOYED_DOMAIN/track"
+  publicSiteUrl: "https://chima0205.github.io/-Sabai-/#/track"
 });

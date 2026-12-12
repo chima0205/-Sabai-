@@ -37,7 +37,7 @@
 window.SABAI_CONFIG = Object.freeze({
   supabaseUrl: "https://YOUR_PROJECT_REF.supabase.co",
   supabaseAnonKey: "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY",
-  publicSiteUrl: "https://YOUR_DOMAIN/track"
+  publicSiteUrl: "https://YOUR_DOMAIN/#/track"
 });
 ```
 
@@ -51,7 +51,7 @@ window.SABAI_CONFIG = Object.freeze({
 - **Netlify：** 匯入 Repository，Build command 留空，Publish directory 設為 Repository 根目錄。
 - **Vercel：** 選擇 Other，Root Directory 為 Repository 根目錄，不需 build command。
 
-部署完成後，將 `config.js` 的 `publicSiteUrl` 改為正式網域的 `/track`，並以 HTTPS 開啟網站。QR 頁面會使用此網址產生顧客查詢 QR Code。
+部署完成後，將 `config.js` 的 `publicSiteUrl` 改為正式網站根路徑加上 `#/track`，並以 HTTPS 開啟網站。QR 頁面會使用此網址產生顧客查詢 QR Code。
 
 ## 開始營業及日常操作
 
@@ -70,7 +70,7 @@ window.SABAI_CONFIG = Object.freeze({
 
 1. `database.sql` 已成功套用，且現有 Auth、`staff_members` allowlist、RLS、Storage buckets 及 Realtime 正常。
 2. 將 `migrations/20261212_sabai_v2.sql` 全文貼入 Supabase **SQL Editor**，一次執行。migration 以單一 transaction 套用，會增加場次名稱、逐串領取資料及 RPC，並調整糖鍋估算限制；既有訂單會回填逐串識別，營業資料、商品、帳號及設定不會在 migration 中清除。
-3. 只有 migration 成功後才部署本分支的網站檔案。部署前確認 GitHub Pages 使用原本的專案根路徑及固定 `/track` 查詢網址；保留 `config.js` 目前的 Supabase URL、公鑰和正式 `publicSiteUrl`。
+3. 只有 migration 成功後才部署本分支的網站檔案。部署前確認 GitHub Pages 使用原本的專案根路徑及固定 `#/track` 查詢網址；保留 `config.js` 目前的 Supabase URL、公鑰和正式 `publicSiteUrl`。
 4. 管理員及工作人員在前後台各自重新登入，確認新 RPC 成功、Realtime 更新正常。測試時勿使用正式營業場次或進行實際付款。
 
 Migration 可重複執行，並會保留資料；但已使用 V2 功能後，不建議以 SQL 直接反向刪除新欄位、逐串表或限制，因為這可能破壞已建立的單串操作紀錄。部署遇到問題時，先將網站程式回復到前一版，暫停新增／修改操作並保留 V2 schema；若必須回復資料庫，請使用 migration 前建立的 Supabase 還原點，或由資料庫管理者依實際資料制定向前修復 SQL。**不要在正式資料庫執行 `tests/v2-smoke.sql`，也不要重跑 `database.sql`。**
@@ -81,7 +81,7 @@ Migration 可重複執行，並會保留資料；但已使用 V2 功能後，不
 - 建立新場次或結束營業遇到未付款、未製作或未領取訂單時，系統會警告；未完成訂單不會自動取消、退款或標成已領取。若選擇繼續，必須使用管理員帳號確認。
 - 「歷史場次」可查看營業收入、訂單、商品數、折扣、退款、支出及淨利，並匯出詳細訂單 CSV 或完整場次 JSON 備份。
 - 系統設定的「系統重置」僅管理員可用。先匯出所有場次，再輸入「確認清除所有營業紀錄」；目前開啟的場次必須先結束。資料庫 RPC 會在交易中刪除場次營業資料，但保留商品、品牌、員工、優惠、成本分類及系統設定。
-- 顧客查詢路徑仍是固定 `/track`。查詢僅涵蓋目前營業場次，結束營業後不公開歷史場次；不用因場次更新重印 QR Code。
+- 顧客查詢路徑仍是固定 `#/track`。查詢僅涵蓋目前營業場次，結束營業後不公開歷史場次；不用因場次更新重印 QR Code。
 
 ## 完成訂單管理及提醒
 
