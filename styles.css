@@ -45,6 +45,7 @@ button:disabled { cursor:not-allowed; opacity:.55; }
 .order-number { font-size:24px; font-weight:900; }
 .order-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
 .tag { display:inline-block; background:#fff; border:1px solid #cab78f; border-radius:999px; padding:3px 8px; margin:2px; }
+.notice { background:var(--yellow); border-left:4px solid #9a7414; padding:8px 10px; border-radius:4px; }
 .kitchen-layout { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .kitchen-card { border:2px solid #d7c29f; background:var(--card); }
 .kitchen-card.unpaid { background:var(--red); }
