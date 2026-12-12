@@ -1,174 +1,78 @@
 # 撒麥 Sabai 糖葫蘆攤位管理系統
 
-本專案是供兩位工作人員使用的跨裝置攤位管理網站，包含前台 POS、後台製作、顧客公開查詢、營業報表、成本結算、商品與品牌管理、糖鍋管理及 QR 立牌。
+以繁體中文、復古市集風格打造的靜態網站，使用 Supabase Auth、PostgreSQL、Realtime 與 Storage，提供工作人員 POS、後台製作、顧客查詢、報表、成本結算、糖鍋和品牌設定。
 
-## 技術
+## 需求
 
-- HTML、CSS、原生 JavaScript
-- Supabase Auth、PostgreSQL、Realtime、Storage
-- 即時操作採 Supabase RPC、資料列鎖定、冪等識別碼及資料庫約束
-- CSV／Excel／列印式 PDF、QR Code
+- Supabase 專案及可登入的工作人員帳號。
+- 靜態網站代管（GitHub Pages、Netlify、Vercel 等）。
+- 部署網域使用 HTTPS。網站不需要建置步驟。
 
-## 前置需求
+## 建立 Supabase
 
-1. 免費 Supabase 帳號。
-2. 可部署靜態網站的平台，例如 Netlify、GitHub Pages 或 Vercel。
-3. 建議使用 HTTPS，才能完整使用全螢幕與防休眠功能。
+1. 建立 Supabase 專案並選擇適用的資料區域。
+2. 進入 **SQL Editor**，將 Repository 根目錄 `database.sql` 全文貼上並執行。這份初始 migration 會建立資料表、範例商品與折扣、安全政策、RPC、Realtime publication、公開圖片 Buckets 及 Storage policies。請先在全新資料庫執行；若要重跑於已使用的資料庫，先備份並檢查遷移差異。
+3. 在 **Authentication → Users** 建立每位工作人員的 Supabase Auth 使用者。請使用個別帳號，不要共用密碼；每台裝置可同時登入。
+4. 將帳號加入工作人員 allowlist。把下列 SQL 的 Email 與角色換成實際值後，在 SQL Editor 執行：
 
-## 1. 建立 Supabase 專案
+   ```sql
+   insert into public.staff_members (store_id, user_id, role)
+   select s.id, u.id, 'admin'
+   from public.stores s
+   join auth.users u on lower(u.email) = lower('manager@example.com')
+   where s.name = '撒麥 Sabai'
+   on conflict (store_id, user_id)
+   do update set role = excluded.role, active = true;
+   ```
 
-1. 在 Supabase 建立新專案並選擇距離台灣較近的區域。
-2. 左側進入「SQL Editor」。
-3. 開啟本 Repository 的 `database.sql`，完整貼入並執行。
-4. SQL 會建立資料表、初始商品、初始折扣、公開查詢函式、交易 RPC 及 RLS。
+   將 `role` 設為 `admin` 或 `staff`。移除權限時將該使用者的 `active` 設為 `false`；不要將 `staff_members` 設為匿名可讀或開放寫入。尚未加入 allowlist 的已登入帳號無法進入內部介面。
+5. 確認 **Database → Replication** 中使用 `supabase_realtime` publication；migration 會加入營運資料表與公開營業狀態。Supabase Realtime/Postgres Changes 必須在專案中啟用。
+6. Migration 會建立 `brand`、`products` 公開圖片 bucket（每檔 3 MB、PNG/JPEG/WebP）及限制工作人員只能寫入自己 store UUID 路徑的 policy。若你的 Supabase 專案停用 Storage，請在 Dashboard 確認 buckets 與 policies 已成功建立。
 
-## 2. 建立工作人員登入
+## 設定前端
 
-Supabase 左側進入 Authentication → Users → Add user：
-
-- 建立共用 Email 與密碼。
-- 前台及後台共用同一組帳號。
-- 兩台裝置可同時登入，不會互相登出。
-
-正式上線前建議將 Email Confirmation 設為必要或建立自訂管理流程。
-
-## 3. 建立 Storage Buckets
-
-在 Supabase Storage 建立：
-
-| Bucket | 建議設定 |
-|---|---|
-| `brand` | Public |
-| `products` | Public |
-
-Logo 與商品照片允許 PNG、JPG、WebP。前端限制檔案大小為 3 MB。
-
-如果 Supabase 儲存桶由其他程式管理，可在 Storage Policy 中允許 authenticated 使用者上傳及讀取公開圖片。
-
-## 4. 設定前端
-
-編輯 `config.js`：
+編輯根目錄 `config.js`：
 
 ```js
 window.SABAI_CONFIG = Object.freeze({
   supabaseUrl: "https://YOUR_PROJECT_REF.supabase.co",
-  supabaseAnonKey: "YOUR_SUPABASE_ANON_KEY",
-  publicSiteUrl: "https://正式網域/track"
+  supabaseAnonKey: "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY",
+  publicSiteUrl: "https://YOUR_DOMAIN/track"
 });
 ```
 
-取得方式：
+在 **Project Settings → API** 取得 Project URL 與 publishable/anon key。這個公開 key 會出現在瀏覽器，安全性依賴 Auth、allowlist、RLS 及 RPC 權限政策。**絕不可將 `service_role` key、資料庫密碼或私人 token 放入 `config.js`、HTML 或任何前端檔案。** `.env.example` 只是範例，純靜態網站不會自動載入環境變數。
 
-1. Supabase Dashboard → Project Settings → API。
-2. 複製 Project URL。
-3. 複製 Publishable / anon key。
+網站以 `index.html` 作為入口；套件使用版本固定的 CDN URL，使用者瀏覽器需能連線至 CDN。此環境無法連線 CDN 取得檔案雜湊，因此尚未設定 SRI `integrity` 屬性。
 
-**絕對不要使用或填入 service_role key、資料庫密碼、私鑰或保密 token。** `.env.example`僅作為平台環境變數參考，不會由純靜態頁面自動讀取。
+## 部署
 
-## 5. 部署
+- **GitHub Pages：** Repository → Settings → Pages，選擇部署分支及根目錄。
+- **Netlify：** 匯入 Repository，Build command 留空，Publish directory 設為 Repository 根目錄。
+- **Vercel：** 選擇 Other，Root Directory 為 Repository 根目錄，不需 build command。
 
-### Netlify
+部署完成後，將 `config.js` 的 `publicSiteUrl` 改為正式網域的 `/track`，並以 HTTPS 開啟網站。QR 頁面會使用此網址產生顧客查詢 QR Code。
 
-1. 將 Repository 匯入 Netlify。
-2. Build command 留空。
-3. Publish directory 設為 `/` 或根目錄。
-4. 部署後把正式網址填入 `publicSiteUrl`。
+## 開始營業及日常操作
 
-### Vercel
+1. 登入後檢查品牌、商品、優惠與糖鍋設定；資料庫已含番茄、番茄＋蜜餞、葡萄、蘋果、草莓及 2/3 串優惠範例。
+2. 選擇「開始營業」。系統會建立台灣時區營業日與第一鍋（尚未煮糖）。
+3. 糖鍋頁按「開始煮糖」，到預估時間後由工作人員確認完成。未煮好的糖鍋不能製作；容量修正只允許在糖鍋可用時操作。
+4. 前台建單可選擇先記錄未付款或立即收款；未付款訂單不會進入製作。已付款訂單可修改、補款、退款、取消或在逾時後由工作人員確認作廢。
+5. 後台先完成備料，再完成製作。跨鍋製作會在同一資料庫交易中逐鍋扣糖；容量不足時只記錄實際完成數量。
+6. 前台可供應現貨、部分領取或一次送出已備妥商品。短時間的復原操作會使用具版本檢查的 RPC；若後續裝置已有操作，資料庫會拒絕不安全的復原。
+7. 顧客 `/track` 只透過受限 RPC 取得訂單編號、製作/領取狀態與預估等待時間，不回傳購買明細、金額或付款紀錄。關閉營業後 RPC 立即停止回傳訂單，已開啟的查詢頁透過營業狀態 Realtime 與輪詢更新。
+8. 收攤後可新增成本、保存結算草稿、完成結算及匯出 CSV/Excel/列印報表。逾時訂單不會自動取消，前台須人工確認；若攤商延遲，應保留訂單。
 
-1. 匯入 Repository。
-2. Framework preset 選 Other。
-3. Root directory 保持根目錄。
-4. 不需要 build command。
+## 資料一致性與安全
 
-### GitHub Pages
+- 訂單編號由營業日序號交易產生，超過 999 仍保留完整數字。
+- 建單、收款、修改、現金調整、取消/作廢、備料、製作、現貨、領取及糖鍋操作由受限 RPC 執行，使用資料列鎖、冪等識別碼與操作收據。
+- 內部資料表只授權 authenticated，並由 RLS 限制至 `staff_members` allowlist；匿名使用者只可讀取公開營業狀態及執行公開查詢函式。
+- 不要透過 SQL Editor 或 service role 從前端繞過操作 RPC。定期備份 Supabase 資料庫，重要 migration 前建立還原點。
 
-1. 推送至 GitHub。
-2. Settings → Pages。
-3. 選擇部署分支及根目錄。
-4. 使用 HTTPS 網址作為正式顧客網址。
+## 本地檢查與限制
 
-## 6. 首次開攤
-
-1. 開啟正式網址並登入。
-2. 確認品牌、商品、優惠及糖鍋設定。
-3. 在主選單按「開始營業」建立營業日。
-4. 系統會建立訂單序號 A001 起的當日紀錄及糖鍋紀錄。
-5. 前台建立訂單：
-   - 未付款：先建立但不進入製作佇列。
-   - 確認收款：付款後立即進入後台。
-6. 後台進行備料及製作。
-7. 前台確認領取，或使用現貨供應。
-8. 收攤前可關閉營業；成本結算可隔天補填。
-
-顧客固定 QR 網址使用 `/track`，可在「QR 立牌」產生 QR Code 與列印畫面。
-
-## 7. 主要資料一致性
-
-- 訂單編號由資料庫交易與營業日欄位保護。
-- 訂單建立、付款、備料、製作、現貨、領取及糖鍋數量採 Supabase RPC 或版本檢查。
-- 單位糖量不可為負數。
-- 現貨供應不會重複扣除糖鍋。
-- 顧客公開查詢只由 `get_public_tracking()` 回傳受限欄位。
-- 關閉營業後公開函式不會回傳訂單。
-- 所有成本、退款及取消仍保留歷史紀錄。
-
-## 8. 報表匯出
-
-- CSV：UTF-8 BOM，適合 Excel 開啟。
-- Excel：由真實訂單、成本及營業資料產生工作表。
-- PDF：使用瀏覽器列印／儲存為 PDF，可保留繁體中文。
-
-報表會依目前 Supabase 資料即時產生，不使用假資料。
-
-## 9. 備份與還原
-
-建議在 Supabase Dashboard：
-
-1. 使用 Database Backups 建立定期備份。
-2. 必要時於備份服務建立手動還原點。
-3. 重大部署前先匯出 `database.sql`。
-4. 不要只依賴瀏覽器 LocalStorage，訂單與營業資料均儲存在 Supabase。
-
-若尚未使用付費備份，應定期由 Supabase 匯出資料或自行建立備份。
-
-## 10. 網路斷線與復原
-
-- 离線時會顯示連線中斷橫幅。
-- 購物車草稿保存在 LocalStorage，重新連線後仍可繼續。
-- 付款、領取及糖鍋操作離線時不送出。
-- 成功操作會顯示短暫「復原」按鈕；原始稽核紀錄不應刪除。
-- 訂單修改、取消、退款與糖量需人工確認複雜衝突。
-
-## 11. 測試案例
-
-請至少執行：
-
-1. 購買 1 至 10 串的折扣。
-2. 未付款訂單不得進入後台製作。
-3. 付款後後台立即收到訂單。
-4. 修改、取消及退款。
-5. A001、A002、A003 跳單製作。
-6. 批次製作糖量只扣一次。
-7. 現貨供應後不再重複扣糖或製作。
-8. 部分領取與完全送出。
-9. 關閉營業後公開 API 無資料。
-10. 重新開啟營業後訂單號不重置。
-11. 新營業日訂單重新從 A001 開始。
-12. 成本補填及利潤重新計算。
-13. 前台、後台、顧客手機三台裝置即時同步。
-
-## 12. 已知限制與尚未完成項目
-
-目前提交為可實際連接 Supabase 的完整核心網站。以下可能仍需依實際雲端環境與市集流程補強：
-
-- 完整歷史成本修改介面已可新增／刪除／草稿／結算，但個別成本項目目前未提供獨立編輯表單。
-- 商品顯示順序尚未提供拖曳排序介面。
-- 商品移除照片尚未提供獨立按鈕；可於編輯商品時重新上傳，但不會移除既有照片。
-- PDF 為瀏覽器列印格式，不是純伺服器產生的 PDF；繁體中文由瀏覽器列印引擎處理。
-- 等待時間目前由核心資料建立基礎，需依實際營運增加完整每鍋模擬與手動覆寫介面。
-- 晚上逾時未領取仍需工作人員在前台人工確認作廢，尚未加入定時後端作業。
-- 完整批次撤銷及所有設定項目的逐項撤銷需持續補齊，避免複雜操作覆蓋其他裝置較新資料。
-- 需在 Supabase 建立品牌與商品 Storage Bucket。
-- 需設定正式域名及合法工作人員帳號。
-- 需在實機 iOS／Android 執行完整付款、領取、糖鍋及關閉營業測試。
+- JavaScript 語法：`node --check app.js`
+- PostgreSQL migration 與交易測試：需要 Supabase 相容的 `auth`、`storage`、`auth.uid()` 與 `supabase_realtime`。本次變更已在本機 PostgreSQL 16 相容測試資料庫執行 migration 及建單冪等、折扣、首鍋/糖鍋容量、跨鍋製作、取消/退款、作廢退款及關閉公開查詢測試。
+- 本地驗證未連接實際 Supabase 專案，因此正式 Auth、Storage、Realtime、手機瀏覽器與 CDN 載入仍需部署後驗收。PDF 採用瀏覽器列印/儲存為 PDF。
